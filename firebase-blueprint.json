@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "A grocery catalog item stored in Firestore with trilingual names, pricing, unit, stock state, and visibility.",
+      "type": "object",
+      "properties": {
+        "cat": {
+          "type": "string",
+          "enum": ["vegetables", "fruits", "staples", "dairy"],
+          "description": "Product category slug"
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["kg", "piece"],
+          "description": "Pricing unit"
+        },
+        "price": {
+          "type": "number",
+          "description": "Price in INR per unit (1 to 100000)"
+        },
+        "stock": {
+          "type": "boolean",
+          "description": "Whether the product is currently in stock"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Whether the product is hidden from the public storefront"
+        },
+        "img": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "^(/assets/|https://)",
+          "description": "Relative asset path or HTTPS image URL"
+        },
+        "nameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "English display name"
+        },
+        "nameTa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Tamil display name"
+        },
+        "nameHi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Hindi display name"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who created the product"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "cat",
+        "unit",
+        "price",
+        "stock",
+        "hidden",
+        "img",
+        "nameEn",
+        "nameTa",
+        "nameHi",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Allowlist record granting admin privileges to a specific Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the admin"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Verified email address of the admin"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin"],
+          "description": "Admin privilege tier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin was added"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Public storefront configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "deliveryFee": {
+          "type": "number",
+          "description": "Flat delivery charge below free delivery threshold in INR"
+        },
+        "freeDeliveryThreshold": {
+          "type": "number",
+          "description": "Subtotal in INR required for free weekend delivery"
+        },
+        "whatsappDigits": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15,
+          "pattern": "^[0-9]+$",
+          "description": "WhatsApp phone digits without plus sign"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["deliveryFee", "freeDeliveryThreshold", "whatsappDigits", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Live Zaafar Mart product catalog. Public can read visible items (hidden == false); verified admins can create, update, hide, and delete."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin allowlist keyed by Firebase Auth UID. Readable only by the matching signed-in user or bootstrap owner; writable only by bootstrap owner."
+    },
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Storefront delivery fee, threshold, and WhatsApp contact settings. Publicly readable; writable only by verified admins."
+    }
+  }
+}

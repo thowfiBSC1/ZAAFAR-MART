@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest-bg: #0b2416;
+  --color-on-forest-bg: #f4f7f4;
+  --color-forest-surface: #10321f;
+  --color-on-forest-surface: #f4f7f4;
+  --color-emerald-card: #174029;
+  --color-on-emerald-card: #f4f7f4;
+  --color-emerald-border: #28593c;
+  --color-sage-muted: #a3bfa9;
+  --color-lime-cta: #c6ef4e;
+  --color-on-lime-cta: #0b2416;
+  --color-lime-soft: #8bc34a;
+  --color-orange-accent: #f97316;
+  --color-on-orange-accent: #0b2416;
+  --color-whatsapp: #25d366;
+  --color-on-whatsapp: #062814;
+  --color-product-card: #ffffff;
+  --color-on-product-card: #0b2416;
+  --color-product-muted: #4a6353;
+  --color-product-surface: #f3f7f4;
+  --color-danger: #d94343;
+  --color-on-danger: #ffffff;
+  --color-light-primary: #10321f;
+  --color-light-on-primary: #ffffff;
+  --color-light-surface: #ffffff;
+  --color-light-on-surface: #0b2416;
+  --color-light-outline: #28593c;
+  --color-cream-splash: #e5e5e0;
+
+  --font-display: "Plus Jakarta Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif;
+  --font-headline: "Plus Jakarta Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif;
+  --font-body: "Plus Jakarta Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif;
+  --font-label: "Plus Jakarta Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif;
+  --font-script: "Caveat", "Noto Sans Tamil", "Noto Sans Devanagari", cursive;
+  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 96px;
+    background-color: #0b2416;
+    color: #f4f7f4;
+  }
+
+  body {
+    font-family: "Plus Jakarta Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif;
+    background-color: #0b2416;
+    color: #f4f7f4;
+    overflow-x: hidden;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #c6ef4e;
+    outline-offset: 2px;
+  }
+}
+
+.hero-halo {
+  background: radial-gradient(
+    circle,
+    rgba(198, 239, 78, 0.34) 0%,
+    rgba(139, 195, 74, 0.14) 48%,
+    rgba(11, 36, 22, 0) 74%
+  );
+}
+
+.cream-splash-bg {
+  background-color: #e5e4df;
+  background-image: linear-gradient(
+    90deg,
+    #d0cfca 0%,
+    #dfded9 25%,
+    #e5e4df 50%,
+    #dfded9 75%,
+    #cfcfcb 100%
+  );
+}
+
+.transition-surface {
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

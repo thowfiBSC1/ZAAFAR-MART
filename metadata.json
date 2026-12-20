@@ -1,0 +1,6 @@
+{
+  "name": "ZAAFAR MART",
+  "description": "Fresh groceries and daily staples storefront with custom weight calculator, trilingual UI (EN/தமிழ்/हिन्दी), WhatsApp COD checkout, and Admin Panel for Pitchampalayam Pudur, Tiruppur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
