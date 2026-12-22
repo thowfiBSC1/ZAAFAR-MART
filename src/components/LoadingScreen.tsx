@@ -2,24 +2,37 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AUTOPLAY_FALLBACK_MS,
   computeMaxWatchdogMs,
-  DEFAULT_LOADING_VIDEO_SRC,
   DEFAULT_MAX_DURATION_MS,
   FADE_OUT_DURATION_MS,
   LoadingPhase,
+  MOBILE_BREAKPOINT_QUERY,
+  pickLoadingVideoSrc,
   resolveVideoSource,
   START_WATCHDOG_MS,
 } from '../utils/loadingScreen';
 
 interface LoadingScreenProps {
-  src?: string;
+  desktopSrc?: string;
+  mobileSrc?: string;
   onComplete?: () => void;
 }
 
-export function LoadingScreen({
-  src = DEFAULT_LOADING_VIDEO_SRC,
-  onComplete,
-}: LoadingScreenProps) {
+function detectIsMobile(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(MOBILE_BREAKPOINT_QUERY).matches;
+}
+
+export function LoadingScreen({ desktopSrc, mobileSrc, onComplete }: LoadingScreenProps) {
+  // Determine viewport once on mount so only the active video asset is ever fetched (lazy-loading the unused one).
+  const [isMobile] = useState<boolean>(detectIsMobile);
   const [phase, setPhase] = useState<LoadingPhase>('playing');
+
+  const activeSrc = resolveVideoSource(
+    isMobile ? mobileSrc ?? pickLoadingVideoSrc(true) : desktopSrc ?? pickLoadingVideoSrc(false)
+  );
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const fadeTimerRef = useRef<number | null>(null);
   const startWatchdogRef = useRef<number | null>(null);
@@ -76,7 +89,6 @@ export function LoadingScreen({
     }, FADE_OUT_DURATION_MS);
   }, []);
 
-  // Lock page scrolling while the full-screen video overlay is actively playing.
   useEffect(() => {
     if (phase === 'done') return;
     const prevOverflow = document.body.style.overflow;
@@ -90,7 +102,6 @@ export function LoadingScreen({
     };
   }, [phase]);
 
-  // Attach video lifecycle listeners, trigger muted autoplay, and guard with fallback timers.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) {
@@ -98,7 +109,6 @@ export function LoadingScreen({
       return;
     }
 
-    // Ensure muted properties are set directly on the DOM node before play() for strict mobile policies.
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
@@ -108,16 +118,12 @@ export function LoadingScreen({
       if (maxWatchdogRef.current !== null) {
         window.clearTimeout(maxWatchdogRef.current);
       }
-      const timeoutMs = computeMaxWatchdogMs(durationSeconds);
       maxWatchdogRef.current = window.setTimeout(() => {
         beginFadeOut();
-      }, timeoutMs);
+      }, computeMaxWatchdogMs(durationSeconds));
     };
 
-    const handleLoadedMetadata = () => {
-      armMaxWatchdog(video.duration);
-    };
-
+    const handleLoadedMetadata = () => armMaxWatchdog(video.duration);
     const handlePlaying = () => {
       if (startWatchdogRef.current !== null) {
         window.clearTimeout(startWatchdogRef.current);
@@ -129,28 +135,20 @@ export function LoadingScreen({
       }
       armMaxWatchdog(video.duration);
     };
-
-    const handleEnded = () => {
-      beginFadeOut();
-    };
-
-    const handleError = () => {
-      beginFadeOut();
-    };
+    const handleEnded = () => beginFadeOut();
+    const handleError = () => beginFadeOut();
 
     video.addEventListener('loadedmetadata', handleLoadedMetadata);
     video.addEventListener('playing', handlePlaying);
     video.addEventListener('ended', handleEnded);
     video.addEventListener('error', handleError);
 
-    // Watchdog if the video never starts playing (e.g., slow network or decode error).
     startWatchdogRef.current = window.setTimeout(() => {
       if (video.paused || video.readyState < 2) {
         beginFadeOut();
       }
     }, START_WATCHDOG_MS);
 
-    // Hard ceiling safety timer if metadata never arrives.
     maxWatchdogRef.current = window.setTimeout(() => {
       beginFadeOut();
     }, DEFAULT_MAX_DURATION_MS);
@@ -158,7 +156,6 @@ export function LoadingScreen({
     const playPromise = video.play();
     if (playPromise !== undefined) {
       playPromise.catch(() => {
-        // Autoplay was blocked (e.g., strict power-saving policy). Gracefully reveal the site.
         if (!startedFadeRef.current && fallbackTimerRef.current === null) {
           fallbackTimerRef.current = window.setTimeout(() => {
             beginFadeOut();
@@ -180,24 +177,25 @@ export function LoadingScreen({
     return null;
   }
 
-  const videoSrc = resolveVideoSource(src);
   const isFading = phase === 'fading';
+  const splashBgClass = isMobile ? 'cream-splash-mobile' : 'cream-splash-desktop';
 
   return (
     <div
       data-testid="loading-screen"
       data-phase={phase}
+      data-variant={isMobile ? 'mobile' : 'desktop'}
       role="status"
       aria-label="ZAAFAR MART loading"
       aria-hidden={isFading}
-      className={`fixed inset-0 z-[9999] w-screen h-dvh min-h-screen flex items-center justify-center overflow-hidden cream-splash-bg transition-opacity duration-700 ease-out ${
+      className={`fixed inset-0 z-[9999] w-screen h-dvh min-h-screen flex items-center justify-center overflow-hidden ${splashBgClass} transition-opacity duration-700 ease-out ${
         isFading ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
       }`}
     >
       <video
         ref={videoRef}
         data-testid="loading-screen-video"
-        src={videoSrc}
+        src={activeSrc}
         autoPlay
         muted
         playsInline

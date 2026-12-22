@@ -9,9 +9,10 @@ interface FooterProps {
 }
 
 export function Footer({ dict, whatsappDigits, onOpenAdmin }: FooterProps) {
-  const displayPhone = whatsappDigits.startsWith('91') && whatsappDigits.length === 12
-    ? `+91 ${whatsappDigits.slice(2)}`
-    : `+${whatsappDigits}`;
+  const displayPhone =
+    whatsappDigits.startsWith('91') && whatsappDigits.length === 12
+      ? `+91 ${whatsappDigits.slice(2)}`
+      : `+${whatsappDigits}`;
 
   return (
     <footer id="contact" className="bg-forest-surface border-t border-emerald-border mt-6">
@@ -63,7 +64,7 @@ export function Footer({ dict, whatsappDigits, onOpenAdmin }: FooterProps) {
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-emerald-card border border-emerald-border hover:border-orange-accent text-sage-muted hover:text-on-emerald-card text-xs font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-full glass-btn text-xs font-semibold cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4 text-orange-accent" aria-hidden="true" />
               <span>{dict.adminLink}</span>

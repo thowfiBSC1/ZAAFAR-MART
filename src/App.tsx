@@ -1,6 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Calculator, MessageCircle } from 'lucide-react';
+import {
+  Calculator,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import { I18N, INITIAL_PRODUCTS, STORE_INFO } from './data/catalog';
 import { auth, testConnection } from './lib/firebase';
 import {
@@ -10,7 +17,7 @@ import {
 } from './lib/productsService';
 import { StoreConfigData } from './lib/validation';
 import { AppView, CalcState, CartItem, Category, Lang, Product } from './types/store';
-import { calculateCartSummary, filterProducts } from './utils/pricing';
+import { calculateCartSummary, filterProducts, formatQtyLabel } from './utils/pricing';
 import { loadCart, loadLang, saveCart, saveLang } from './utils/storage';
 import { AdminPanel } from './components/AdminPanel';
 import { CartDrawer } from './components/CartDrawer';
@@ -33,6 +40,11 @@ function getDefaultCalc(product: Product): CalcState {
   return product.unit === 'kg' ? { val: 500, mode: 'g' } : { val: 1, mode: 'piece' };
 }
 
+interface CartToast {
+  id: number;
+  message: string;
+}
+
 function ZaafarMartApp() {
   const [view, setView] = useState<AppView>('storefront');
   const [lang, setLang] = useState<Lang>(loadLang);
@@ -40,6 +52,9 @@ function ZaafarMartApp() {
   const [activeCategory, setActiveCategory] = useState<'all' | Category>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
+  const [toast, setToast] = useState<CartToast | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const mobileCarouselRef = useRef<HTMLDivElement>(null);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -56,7 +71,6 @@ function ZaafarMartApp() {
     return initial;
   });
 
-  // Startup connectivity check + Auth state listener
   useEffect(() => {
     void testConnection();
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
@@ -68,7 +82,6 @@ function ZaafarMartApp() {
     return unsub;
   }, []);
 
-  // Subscribe to Firestore products catalog (public visible items vs full admin view)
   useEffect(() => {
     const unsub = subscribeProducts(
       isAdmin,
@@ -81,7 +94,6 @@ function ZaafarMartApp() {
     return unsub;
   }, [isAdmin]);
 
-  // Subscribe to live store delivery configuration
   useEffect(() => {
     const unsub = subscribeStoreConfig(
       (cfg) => {
@@ -103,7 +115,6 @@ function ZaafarMartApp() {
   }, [lang]);
 
   useEffect(() => {
-    // Always land on the storefront homepage on initial load/refresh, even if #admin was left in the URL.
     if (window.location.hash === '#admin') {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
@@ -114,7 +125,14 @@ function ZaafarMartApp() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Use Firestore products once seeded; gracefully display starter preview items before initial seed
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const isFirestoreBacked = Boolean(firestoreProducts && firestoreProducts.length > 0);
   const products = isFirestoreBacked ? firestoreProducts! : INITIAL_PRODUCTS;
 
@@ -133,13 +151,11 @@ function ZaafarMartApp() {
 
   const dict = I18N[lang];
 
-  // Instant search across ALL visible products (ignores active category filter so searching "apple" always finds it!)
   const liveSearchResults = useMemo(
     () => (searchQuery.trim() ? filterProducts(products, 'all', searchQuery) : []),
     [products, searchQuery]
   );
 
-  // Catalog grid respects category filter + search query
   const visibleProducts = useMemo(
     () => filterProducts(products, searchQuery.trim() ? 'all' : activeCategory, searchQuery),
     [products, activeCategory, searchQuery]
@@ -158,6 +174,8 @@ function ZaafarMartApp() {
     setCalcMap((prev) => ({ ...prev, [id]: next }));
   };
 
+  // Add to Cart stays on the current page, updates count, and shows a confirmation toast.
+  // Only the Buy button opens the Cart & Checkout drawer.
   const handleAddToCart = (product: Product, calc: CalcState) => {
     if (!product.stock || calc.val <= 0) return;
     setCart((prev) => {
@@ -169,7 +187,19 @@ function ZaafarMartApp() {
       }
       return [...prev, { id: product.id, qty: calc.val, mode: calc.mode }];
     });
-    setCartOpen(true);
+
+    const label = formatQtyLabel(product.unit, calc.val, calc.mode);
+    const localizedName = product.names[lang] || product.names.en;
+    const toastId = Date.now();
+    setToast({ id: toastId, message: dict.addedToast(localizedName, label) });
+
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => (prev?.id === toastId ? null : prev));
+      toastTimerRef.current = null;
+    }, 3500);
   };
 
   const handleUpdateCartQty = (idx: number, qty: number) => {
@@ -178,6 +208,12 @@ function ZaafarMartApp() {
 
   const handleRemoveCartItem = (idx: number) => {
     setCart((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const scrollCarousel = (dir: -1 | 1) => {
+    const el = mobileCarouselRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * el.clientWidth, behavior: 'smooth' });
   };
 
   if (view === 'admin') {
@@ -195,7 +231,7 @@ function ZaafarMartApp() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-forest-bg text-on-forest-bg pb-20 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-forest-bg text-on-forest-bg pb-24 md:pb-0">
       <Header
         lang={lang}
         dict={dict}
@@ -226,23 +262,23 @@ function ZaafarMartApp() {
           onSelectCategory={setActiveCategory}
         />
 
-        {/* Product Catalog with Smart Weight & Quantity Calculator */}
+        {/* Product Catalog */}
         <section id="shop" className="max-w-7xl mx-auto px-4 lg:px-6 py-8 lg:py-10">
-          <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-5 sm:mb-6">
             <div>
               <h2 className="font-headline text-2xl sm:text-3xl font-bold text-on-forest-bg">
                 {dict.catalogHeading}
               </h2>
               <p className="text-sm text-sage-muted mt-1">{dict.catalogSub}</p>
             </div>
-            <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-card border border-emerald-border text-xs font-semibold text-lime-cta whitespace-nowrap">
+            <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-surface text-xs font-semibold text-lime-cta whitespace-nowrap">
               <Calculator className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{dict.calcBadge}</span>
             </span>
           </div>
 
           {visibleProducts.length === 0 ? (
-            <div className="bg-emerald-card border border-emerald-border rounded-3xl p-10 text-center flex flex-col items-center gap-3">
+            <div className="glass-surface rounded-3xl p-10 text-center flex flex-col items-center gap-3">
               <p className="text-base font-semibold text-on-emerald-card">{dict.noProductsFound}</p>
               <button
                 type="button"
@@ -250,25 +286,77 @@ function ZaafarMartApp() {
                   setActiveCategory('all');
                   setSearchQuery('');
                 }}
-                className="px-5 py-2.5 rounded-full bg-lime-cta text-on-lime-cta text-sm font-semibold cursor-pointer"
+                className="px-5 py-2.5 min-h-[44px] rounded-full glass-btn-primary text-sm font-semibold cursor-pointer"
               >
                 {dict.resetFilters}
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
-              {visibleProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  lang={lang}
-                  dict={dict}
-                  calc={calcMap[product.id] ?? getDefaultCalc(product)}
-                  onUpdateCalc={(next) => handleUpdateCalc(product.id, next)}
-                  onAddToCart={handleAddToCart}
-                />
-              ))}
-            </div>
+            <>
+              {/* Mobile 3-items-per-view Horizontal Swipeable Carousel */}
+              <div className="sm:hidden flex flex-col gap-2.5">
+                <div className="flex items-center justify-between text-xs text-sage-muted">
+                  <span className="font-medium">{dict.swipeHint} →</span>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => scrollCarousel(-1)}
+                      aria-label="Scroll products left"
+                      className="w-8 h-8 rounded-full glass-btn flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollCarousel(1)}
+                      aria-label="Scroll products right"
+                      className="w-8 h-8 rounded-full glass-btn flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div
+                  ref={mobileCarouselRef}
+                  data-testid="mobile-product-carousel"
+                  className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-2 no-scrollbar"
+                >
+                  {visibleProducts.map((product, idx) => (
+                    <div
+                      key={product.id}
+                      className="w-[calc((100%-1.25rem)/3)] min-w-[calc((100%-1.25rem)/3)] snap-start shrink-0"
+                    >
+                      <ProductCard
+                        product={product}
+                        lang={lang}
+                        dict={dict}
+                        compact
+                        floatIndex={idx}
+                        calc={calcMap[product.id] ?? getDefaultCalc(product)}
+                        onUpdateCalc={(next) => handleUpdateCalc(product.id, next)}
+                        onAddToCart={handleAddToCart}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tablet & Desktop Responsive Multi-Column Grid */}
+              <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
+                {visibleProducts.map((product, idx) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    lang={lang}
+                    dict={dict}
+                    floatIndex={idx}
+                    calc={calcMap[product.id] ?? getDefaultCalc(product)}
+                    onUpdateCalc={(next) => handleUpdateCalc(product.id, next)}
+                    onAddToCart={handleAddToCart}
+                  />
+                ))}
+              </div>
+            </>
           )}
         </section>
 
@@ -281,14 +369,56 @@ function ZaafarMartApp() {
         onOpenAdmin={openAdmin}
       />
 
-      {/* Sticky Bottom Mobile Cart Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-forest-surface border-t border-emerald-border px-4 py-2.5 flex items-center justify-between gap-3">
+      {/* Add-to-Cart Confirmation Toast (stays on page; quick Buy Now button opens checkout) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="cart-toast"
+          className="fixed bottom-20 md:bottom-6 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-40 glass-surface rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-5 h-5 text-lime-cta shrink-0" aria-hidden="true" />
+            <span className="text-xs sm:text-sm font-semibold text-on-forest-bg truncate">
+              {toast.message}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setToast(null);
+                setCartOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-full glass-btn-primary text-xs font-bold whitespace-nowrap cursor-pointer"
+            >
+              {dict.buyNowBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
+              className="w-7 h-7 rounded-full glass-btn flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sticky Bottom Mobile Buy Bar */}
+      <div
+        data-testid="mobile-sticky-buy-bar"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-forest-surface/92 backdrop-blur-md border-t border-emerald-border px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xl"
+      >
         <div className="flex flex-col min-w-0">
           <span className="text-[11px] font-medium text-sage-muted tabular-nums truncate">
-            {summary.itemCount} {summary.itemCount === 1 ? dict.itemSingular : dict.itemPlural} ·{' '}
-            {summary.isFreeDeliveryUnlocked
-              ? `${dict.freeLabel} ${dict.deliverySuffix}`
-              : `+₹${summary.delivery} ${dict.deliverySuffix}`}
+            {summary.itemCount} {summary.itemCount === 1 ? dict.itemSingular : dict.itemPlural}
+            {summary.itemCount > 0
+              ? summary.isFreeDeliveryUnlocked
+                ? ` · ${dict.freeLabel} ${dict.deliverySuffix}`
+                : ` · +₹${summary.delivery} ${dict.deliverySuffix}`
+              : ''}
           </span>
           <span className="font-headline text-lg font-bold text-lime-cta tabular-nums leading-tight">
             ₹{summary.total}
@@ -297,10 +427,13 @@ function ZaafarMartApp() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="px-4 py-2.5 rounded-full bg-whatsapp text-on-whatsapp font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          data-testid="mobile-sticky-buy-btn"
+          className="px-5 py-2.5 min-h-[44px] rounded-full glass-btn-primary font-bold text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{dict.whatsappCheckoutShort}</span>
+          <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>
+            {summary.itemCount > 0 ? `${dict.buyNowBtn} (${summary.itemCount})` : dict.buyNowBtn}
+          </span>
         </button>
       </div>
 

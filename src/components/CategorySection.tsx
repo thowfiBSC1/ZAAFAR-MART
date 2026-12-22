@@ -9,6 +9,8 @@ interface CategorySectionProps {
   onSelectCategory: (cat: 'all' | Category) => void;
 }
 
+const FLOAT_DELAYS = ['float-delay-1', 'float-delay-2', 'float-delay-3', 'float-delay-4'];
+
 export function CategorySection({
   dict,
   products,
@@ -29,42 +31,45 @@ export function CategorySection({
         <button
           type="button"
           onClick={() => onSelectCategory('all')}
-          className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
-            activeCategory === 'all'
-              ? 'bg-lime-cta text-on-lime-cta'
-              : 'bg-emerald-card border border-emerald-border text-on-emerald-card hover:border-lime-cta'
+          className={`px-4 py-2.5 min-h-[44px] rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+            activeCategory === 'all' ? 'glass-btn-primary' : 'glass-btn'
           }`}
         >
           {dict.catAll} ({visibleProducts.length})
         </button>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-        {CATEGORIES.map((cat) => {
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
+        {CATEGORIES.map((cat, idx) => {
           const count = visibleProducts.filter((p) => p.cat === cat.id).length;
           const isSelected = activeCategory === cat.id;
+          const delayClass = FLOAT_DELAYS[idx % FLOAT_DELAYS.length];
           return (
             <button
               key={cat.id}
               type="button"
               onClick={() => onSelectCategory(isSelected ? 'all' : cat.id)}
               aria-pressed={isSelected}
-              className={`bg-emerald-card border rounded-3xl p-3 sm:p-4 flex flex-col items-start gap-3 text-left h-full transition-colors duration-150 cursor-pointer ${
-                isSelected ? 'border-lime-cta ring-1 ring-lime-cta' : 'border-emerald-border hover:border-lime-cta'
+              className={`rounded-3xl p-2.5 sm:p-4 flex flex-col items-start gap-2.5 sm:gap-3 text-left h-full cursor-pointer ${
+                isSelected
+                  ? 'glass-btn ring-2 ring-lime-cta border-lime-cta'
+                  : 'glass-btn'
               }`}
             >
-              <div className="w-full h-28 sm:h-36 bg-product-card rounded-2xl overflow-hidden p-1.5 flex items-center justify-center">
-                <SafeImage
-                  src={cat.img}
-                  alt={dict[cat.labelKey]}
-                  className="w-full h-full object-cover rounded-xl"
-                />
+              <div className="w-full aspect-[4/3] bg-product-surface rounded-2xl overflow-hidden flex items-center justify-center p-1.5 sm:p-2">
+                <div className={`w-full h-full flex items-center justify-center float-img ${delayClass} pointer-events-none`}>
+                  <SafeImage
+                    src={cat.img}
+                    alt={dict[cat.labelKey]}
+                    className="w-full h-full object-contain mix-blend-multiply rounded-xl"
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between gap-2 w-full pt-0.5">
-                <span className="font-headline text-base sm:text-lg font-bold text-on-emerald-card truncate">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 w-full pt-0.5">
+                <span className="font-headline text-sm sm:text-lg font-bold text-on-emerald-card truncate">
                   {dict[cat.labelKey]}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-forest-surface text-lime-cta font-mono text-[11px] tabular-nums whitespace-nowrap shrink-0">
+                <span className="px-2.5 py-0.5 rounded-full bg-forest-bg/70 border border-emerald-border/60 text-lime-cta font-mono text-[10px] sm:text-[11px] tabular-nums whitespace-nowrap shrink-0">
                   {count} {count === 1 ? dict.itemSingular : dict.itemPlural}
                 </span>
               </div>

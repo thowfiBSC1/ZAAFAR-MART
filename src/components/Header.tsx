@@ -145,7 +145,7 @@ export function Header({
       </div>
 
       {/* Sticky Main Header */}
-      <header className="sticky top-0 z-30 bg-forest-bg/95 backdrop-blur-sm border-b border-emerald-border">
+      <header className="sticky top-0 z-30 bg-forest-bg/90 backdrop-blur-md border-b border-emerald-border">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-3 flex items-center justify-between gap-2 sm:gap-3 lg:gap-6">
           {/* Brand Logo Badge + Location */}
           <a
@@ -160,6 +160,7 @@ export function Header({
               <SafeImage
                 src={STORE_INFO.logo}
                 alt="ZAAFAR MART Logo"
+                loading="eager"
                 className="w-full h-full object-contain rounded-lg"
               />
             </div>
@@ -167,16 +168,16 @@ export function Header({
               <span className="font-headline text-sm sm:text-base lg:text-lg font-bold text-on-forest-bg tracking-tight leading-tight whitespace-nowrap">
                 {STORE_INFO.brand}
               </span>
-              <span className="font-body text-[11px] sm:text-xs text-sage-muted truncate max-w-[140px] sm:max-w-[200px] lg:max-w-[220px]">
+              <span className="font-body text-[11px] sm:text-xs text-sage-muted truncate max-w-[130px] sm:max-w-[200px] lg:max-w-[220px]">
                 {dict.brandLoc}
               </span>
             </div>
           </a>
 
-          {/* Center Floating White Pill Navigation (Desktop) */}
+          {/* Center Floating Glass Pill Navigation (Desktop) */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden lg:flex items-center bg-light-surface text-light-on-surface rounded-full p-1 gap-1 shadow-sm shrink-0"
+            className="hidden lg:flex items-center bg-light-surface/90 backdrop-blur-md text-light-on-surface rounded-full p-1 gap-1 shadow-sm shrink-0"
           >
             {navItems.map((item) => {
               const isActive = activeNav === item.id;
@@ -190,7 +191,7 @@ export function Header({
                   }}
                   className={`px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 ${
                     isActive
-                      ? 'bg-light-primary text-light-on-primary'
+                      ? 'glass-btn-dark'
                       : 'text-light-on-surface hover:bg-product-surface'
                   }`}
                 >
@@ -206,7 +207,7 @@ export function Header({
             <div
               role="group"
               aria-label="Language Switcher"
-              className="hidden md:inline-flex items-center bg-emerald-card border border-emerald-border rounded-full p-1 gap-0.5"
+              className="hidden md:inline-flex items-center glass-surface rounded-full p-1 gap-0.5"
             >
               {LANG_OPTIONS.map((opt) => {
                 const active = lang === opt.id;
@@ -216,10 +217,8 @@ export function Header({
                     type="button"
                     onClick={() => onChangeLang(opt.id)}
                     aria-pressed={active}
-                    className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
-                      active
-                        ? 'bg-lime-cta text-on-lime-cta'
-                        : 'text-on-emerald-card hover:bg-forest-surface'
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                      active ? 'glass-btn-primary' : 'text-on-emerald-card hover:bg-forest-surface/60'
                     }`}
                   >
                     {opt.label}
@@ -234,10 +233,8 @@ export function Header({
               title="Search Products"
               aria-label="Search Products"
               aria-expanded={searchOpen}
-              className={`w-9 h-9 lg:w-10 lg:h-10 rounded-full border flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                searchOpen || hasQuery
-                  ? 'bg-lime-cta border-lime-cta text-on-lime-cta'
-                  : 'bg-emerald-card border-emerald-border hover:border-lime-cta text-on-emerald-card'
+              className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
+                searchOpen || hasQuery ? 'glass-btn-primary' : 'glass-btn'
               }`}
             >
               <Search className="w-4 h-4 lg:w-[18px] lg:h-[18px]" aria-hidden="true" />
@@ -248,7 +245,7 @@ export function Header({
               onClick={onOpenAdmin}
               title={dict.adminLink}
               aria-label="Admin Panel"
-              className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-emerald-card border border-emerald-border hover:border-orange-accent hover:ring-2 hover:ring-orange-accent/60 text-on-emerald-card flex items-center justify-center transition-all duration-150 cursor-pointer"
+              className="w-10 h-10 rounded-full glass-btn flex items-center justify-center cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4 lg:w-[18px] lg:h-[18px]" aria-hidden="true" />
             </button>
@@ -257,12 +254,12 @@ export function Header({
               type="button"
               onClick={onOpenCart}
               aria-label={`Open Cart (${cartCount} items)`}
-              className="relative w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-emerald-card border border-emerald-border hover:border-lime-cta text-on-emerald-card flex items-center justify-center transition-colors duration-150 cursor-pointer"
+              className="relative w-10 h-10 rounded-full glass-btn flex items-center justify-center cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4 lg:w-[18px] lg:h-[18px]" aria-hidden="true" />
               <span
                 data-testid="header-cart-badge"
-                className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-lime-cta text-on-lime-cta font-mono text-[11px] font-medium flex items-center justify-center tabular-nums"
+                className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-lime-cta text-on-lime-cta font-mono text-[11px] font-bold flex items-center justify-center tabular-nums shadow-sm"
               >
                 {cartCount}
               </span>
@@ -273,19 +270,19 @@ export function Header({
               onClick={() => setMobileNavOpen((prev) => !prev)}
               aria-label="Toggle Menu"
               aria-expanded={mobileNavOpen}
-              className="lg:hidden w-9 h-9 rounded-full bg-emerald-card border border-emerald-border text-on-emerald-card flex items-center justify-center cursor-pointer"
+              className="lg:hidden w-10 h-10 rounded-full glass-btn flex items-center justify-center cursor-pointer"
             >
               {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Language Switcher + Quick Search Row */}
-        <div className="md:hidden px-4 pb-2.5 flex items-center justify-between gap-2">
+        {/* Mobile Language Switcher */}
+        <div className="md:hidden px-3 pb-2.5 flex items-center justify-between gap-2">
           <div
             role="group"
             aria-label="Language Switcher"
-            className="inline-flex items-center bg-emerald-card border border-emerald-border rounded-full p-0.5 gap-0.5"
+            className="inline-flex items-center glass-surface rounded-full p-0.5 gap-0.5"
           >
             {LANG_OPTIONS.map((opt) => {
               const active = lang === opt.id;
@@ -295,8 +292,8 @@ export function Header({
                   type="button"
                   onClick={() => onChangeLang(opt.id)}
                   aria-pressed={active}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-150 ${
-                    active ? 'bg-lime-cta text-on-lime-cta' : 'text-on-emerald-card'
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    active ? 'glass-btn-primary' : 'text-on-emerald-card'
                   }`}
                 >
                   {opt.label}
@@ -310,9 +307,9 @@ export function Header({
           </span>
         </div>
 
-        {/* Always-accessible Active Search Bar when open or query active */}
+        {/* Active Search Bar */}
         {(searchOpen || hasQuery) && (
-          <div className="border-t border-emerald-border bg-forest-surface">
+          <div className="border-t border-emerald-border bg-forest-surface/95 backdrop-blur-md">
             <form
               onSubmit={handleSearchSubmit}
               className="max-w-7xl mx-auto px-4 lg:px-6 py-2.5 flex items-center gap-2"
@@ -333,7 +330,7 @@ export function Header({
                   placeholder={dict.searchPlaceholder}
                   aria-label="Search products"
                   data-testid="product-search-input"
-                  className="w-full bg-emerald-card border border-emerald-border rounded-full text-on-emerald-card placeholder:text-sage-muted text-sm pl-4 pr-9 py-2 focus:border-lime-cta focus:outline-none"
+                  className="w-full bg-emerald-card border border-emerald-border rounded-full text-on-emerald-card placeholder:text-sage-muted text-sm pl-4 pr-10 py-2.5 focus:border-lime-cta focus:outline-none"
                 />
                 {hasQuery && (
                   <button
@@ -343,7 +340,7 @@ export function Header({
                       searchInputRef.current?.focus();
                     }}
                     aria-label="Clear search text"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-forest-surface text-sage-muted hover:text-lime-cta flex items-center justify-center cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full glass-btn flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3 h-3" aria-hidden="true" />
                   </button>
@@ -352,7 +349,7 @@ export function Header({
               {hasQuery && (
                 <button
                   type="submit"
-                  className="hidden sm:inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-lime-cta text-on-lime-cta text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  className="hidden sm:inline-flex items-center gap-1 px-4 py-2.5 rounded-full glass-btn-primary text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>View in Shop</span>
                   <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -362,13 +359,13 @@ export function Header({
                 type="button"
                 onClick={handleClearSearch}
                 aria-label="Clear and close search"
-                className="w-9 h-9 rounded-full bg-emerald-card border border-emerald-border text-sage-muted hover:text-on-emerald-card flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-10 h-10 rounded-full glass-btn flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </form>
 
-            {/* Instant Live Search Results Front-and-Center */}
+            {/* Instant Live Search Results */}
             {showResultsPanel && (
               <div
                 data-testid="live-search-results"
@@ -388,26 +385,27 @@ export function Header({
                     <button
                       type="button"
                       onClick={handleClearSearch}
-                      className="text-xs font-semibold text-lime-cta hover:underline cursor-pointer"
+                      className="px-3 py-1.5 rounded-full glass-btn text-xs font-semibold text-lime-cta cursor-pointer"
                     >
                       {dict.resetFilters}
                     </button>
                   </div>
 
                   {searchResults.length === 0 ? (
-                    <div className="bg-emerald-card border border-emerald-border rounded-2xl p-6 text-center">
+                    <div className="glass-surface rounded-2xl p-6 text-center">
                       <p className="text-sm text-sage-muted">
                         Try searching for Apple, Carrot, Tomato, Onion, Banana, Rice, Toor Dal, or Milk.
                       </p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-                      {searchResults.map((product) => (
+                      {searchResults.map((product, idx) => (
                         <ProductCard
                           key={product.id}
                           product={product}
                           lang={lang}
                           dict={dict}
+                          floatIndex={idx}
                           calc={calcMap[product.id] ?? getDefaultCalc(product)}
                           onUpdateCalc={(next) => onUpdateCalc(product.id, next)}
                           onAddToCart={(p, c) => {
@@ -426,8 +424,8 @@ export function Header({
 
         {/* Collapsible Mobile Menu Drawer */}
         {mobileNavOpen && (
-          <div className="lg:hidden border-t border-emerald-border bg-forest-surface px-4 py-3">
-            <nav aria-label="Mobile Navigation" className="flex flex-col gap-1.5">
+          <div className="lg:hidden border-t border-emerald-border bg-forest-surface/95 backdrop-blur-md px-4 py-3">
+            <nav aria-label="Mobile Navigation" className="flex flex-col gap-2">
               {navItems.map((item) => {
                 const isActive = activeNav === item.id;
                 return (
@@ -438,10 +436,8 @@ export function Header({
                       setActiveNav(item.id);
                       setMobileNavOpen(false);
                     }}
-                    className={`px-4 py-2.5 rounded-full text-sm font-semibold ${
-                      isActive
-                        ? 'bg-lime-cta text-on-lime-cta'
-                        : 'text-on-forest-surface hover:bg-emerald-card'
+                    className={`px-4 py-3 min-h-[44px] flex items-center rounded-full text-sm font-semibold ${
+                      isActive ? 'glass-btn-primary' : 'glass-btn'
                     }`}
                   >
                     {item.label}
@@ -453,7 +449,6 @@ export function Header({
         )}
       </header>
 
-      {/* Backdrop dim while live search results panel is open */}
       {showResultsPanel && (
         <div
           className="fixed inset-0 z-20 bg-forest-bg/70 backdrop-blur-[2px]"

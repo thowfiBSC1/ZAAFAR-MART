@@ -6,12 +6,21 @@ import {
   Database,
   Eye,
   EyeOff,
+  Lock,
   LogOut,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { IMAGE_PRESETS, STORE_INFO } from '../data/catalog';
+import {
+  fetchAdminStatus,
+  ServerAdminStatus,
+  submitAdminLogin,
+  submitAdminLogout,
+  submitAdminSetup,
+} from '../lib/adminAuthClient';
 import { auth, googleProvider } from '../lib/firebase';
 import {
   createProductInFirestore,
@@ -39,6 +48,13 @@ interface AdminPanelProps {
   onBackToStorefront: () => void;
 }
 
+function formatLockout(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`;
+}
+
 export function AdminPanel({
   authReady,
   user,
@@ -48,6 +64,22 @@ export function AdminPanel({
   storeConfig,
   onBackToStorefront,
 }: AdminPanelProps) {
+  const [serverReady, setServerReady] = useState(false);
+  const [serverStatus, setServerStatus] = useState<ServerAdminStatus>({
+    authMode: 'setup_required',
+    authenticated: false,
+    username: null,
+    csrfToken: null,
+    expiresAt: null,
+    lockoutRemainingSec: 0,
+  });
+  const [loginUser, setLoginUser] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [lockoutSec, setLockoutSec] = useState(0);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [serverBusy, setServerBusy] = useState(false);
+
   const [nameEn, setNameEn] = useState('');
   const [nameTa, setNameTa] = useState('');
   const [nameHi, setNameHi] = useState('');
@@ -67,6 +99,37 @@ export function AdminPanel({
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    fetchAdminStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setServerStatus(status);
+        setLockoutSec(status.lockoutRemainingSec || 0);
+        setServerError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setServerError(
+          err instanceof Error ? err.message : 'Unable to connect to the admin authentication server.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setServerReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (lockoutSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockoutSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockoutSec > 0]);
+
+  useEffect(() => {
     setCfgDeliveryFee(String(storeConfig.deliveryFee));
     setCfgThreshold(String(storeConfig.freeDeliveryThreshold));
     setCfgWhatsapp(storeConfig.whatsappDigits);
@@ -77,6 +140,90 @@ export function AdminPanel({
     window.setTimeout(() => {
       setNotice((prev) => (prev?.text === text ? null : prev));
     }, 3500);
+  };
+
+  const handleServerSetup = async (e: FormEvent) => {
+    e.preventDefault();
+    setServerError(null);
+    setServerBusy(true);
+    try {
+      const result = await submitAdminSetup(loginUser.trim(), loginPass);
+      if (!result.ok || !result.data) {
+        setServerError(result.error || 'Could not complete admin setup.');
+        return;
+      }
+      setServerStatus({
+        authMode: 'configured',
+        authenticated: true,
+        username: result.data.username,
+        csrfToken: result.data.csrfToken,
+        expiresAt: result.data.expiresAt,
+        lockoutRemainingSec: 0,
+      });
+      setLoginPass('');
+      setLockoutSec(0);
+      showToast('ok', `Admin account "${result.data.username}" configured and signed in.`);
+    } catch {
+      setServerError('Network error while setting up admin access.');
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleServerLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (lockoutSec > 0) return;
+    setServerError(null);
+    setServerBusy(true);
+    try {
+      const result = await submitAdminLogin(loginUser.trim(), loginPass);
+      if (!result.ok || !result.data) {
+        if (result.lockoutRemainingSec && result.lockoutRemainingSec > 0) {
+          setLockoutSec(result.lockoutRemainingSec);
+        }
+        const suffix =
+          typeof result.remainingAttempts === 'number' && result.remainingAttempts > 0
+            ? ` (${result.remainingAttempts} attempt${result.remainingAttempts === 1 ? '' : 's'} remaining)`
+            : '';
+        setServerError(`${result.error || 'Invalid username or password.'}${suffix}`);
+        return;
+      }
+      setServerStatus((prev) => ({
+        ...prev,
+        authenticated: true,
+        username: result.data!.username,
+        csrfToken: result.data!.csrfToken,
+        expiresAt: result.data!.expiresAt,
+        lockoutRemainingSec: 0,
+      }));
+      setLoginPass('');
+      setLockoutSec(0);
+      showToast('ok', `Signed in as ${result.data.username}.`);
+    } catch {
+      setServerError('Network error while signing in.');
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleServerLogout = async () => {
+    setServerBusy(true);
+    try {
+      await submitAdminLogout(serverStatus.csrfToken);
+    } catch {
+      // Clear local session state regardless of network hiccup.
+    } finally {
+      setServerStatus((prev) => ({
+        ...prev,
+        authenticated: false,
+        username: null,
+        csrfToken: null,
+        expiresAt: null,
+      }));
+      setLoginPass('');
+      setServerError(null);
+      setServerBusy(false);
+    }
   };
 
   const handleGoogleSignIn = async () => {
@@ -94,13 +241,15 @@ export function AdminPanel({
     }
   };
 
-  const handleSignOut = async () => {
+  const handleFirebaseSignOut = async () => {
     setAuthError(null);
     await signOut(auth);
   };
 
+  const canWriteFirestore = Boolean(serverStatus.authenticated && user && isAdmin);
+
   const handleSeedCatalog = async () => {
-    if (!user || !isAdmin) return;
+    if (!canWriteFirestore || !user) return;
     setBusy(true);
     try {
       await seedStarterCatalogInFirestore(user);
@@ -114,7 +263,7 @@ export function AdminPanel({
 
   const handleAddSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !isAdmin) return;
+    if (!canWriteFirestore || !user) return;
     const numericPrice = Number(price);
     const input = {
       cat,
@@ -152,6 +301,7 @@ export function AdminPanel({
   };
 
   const handleSavePrice = async (item: Product) => {
+    if (!canWriteFirestore) return;
     const draft = priceDrafts[item.id];
     if (draft === undefined) return;
     const next = Math.round(Number(draft));
@@ -177,6 +327,7 @@ export function AdminPanel({
   };
 
   const handleToggleStock = async (item: Product) => {
+    if (!canWriteFirestore) return;
     try {
       await updateProductInFirestore(item.id, { stock: !item.stock });
       showToast('ok', `${item.names.en} marked ${!item.stock ? 'In Stock' : 'Out of Stock'}.`);
@@ -186,6 +337,7 @@ export function AdminPanel({
   };
 
   const handleToggleHidden = async (item: Product) => {
+    if (!canWriteFirestore) return;
     try {
       await updateProductInFirestore(item.id, { hidden: !item.hidden });
       showToast('ok', `${item.names.en} is now ${!item.hidden ? 'hidden' : 'visible'} on storefront.`);
@@ -195,6 +347,7 @@ export function AdminPanel({
   };
 
   const handleDelete = async (item: Product) => {
+    if (!canWriteFirestore) return;
     try {
       await deleteProductInFirestore(item.id);
       showToast('ok', `Deleted "${item.names.en}" from Firestore.`);
@@ -205,7 +358,7 @@ export function AdminPanel({
 
   const handleSaveConfig = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !isAdmin) return;
+    if (!canWriteFirestore) return;
     const nextConfig: StoreConfigData = {
       deliveryFee: Number(cfgDeliveryFee),
       freeDeliveryThreshold: Number(cfgThreshold),
@@ -227,15 +380,17 @@ export function AdminPanel({
     }
   };
 
+  const isSetupMode = serverStatus.authMode === 'setup_required';
+
   return (
     <div className="min-h-screen flex flex-col bg-forest-bg text-on-forest-bg">
       {/* Admin Header */}
-      <header className="sticky top-0 z-30 bg-forest-bg/95 backdrop-blur-sm border-b border-emerald-border">
+      <header className="sticky top-0 z-30 bg-forest-bg/90 backdrop-blur-md border-b border-emerald-border">
         <div className="max-w-7xl mx-auto px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBackToStorefront}
-            className="flex items-center gap-3 text-left cursor-pointer min-w-0"
+            className="flex items-center gap-3 text-left cursor-pointer min-w-0 min-h-[44px]"
           >
             <div className="bg-product-card rounded-xl p-1 border border-emerald-border w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center shrink-0 overflow-hidden">
               <SafeImage
@@ -255,11 +410,13 @@ export function AdminPanel({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            {user && (
+            {serverStatus.authenticated && (
               <button
                 type="button"
-                onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-card border border-emerald-border hover:border-orange-accent text-xs font-semibold text-on-emerald-card whitespace-nowrap cursor-pointer"
+                disabled={serverBusy}
+                onClick={handleServerLogout}
+                data-testid="admin-logout-btn"
+                className="glass-btn glass-btn-dark rounded-full inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] text-xs font-semibold whitespace-nowrap disabled:opacity-60"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Sign Out</span>
@@ -268,7 +425,7 @@ export function AdminPanel({
             <button
               type="button"
               onClick={onBackToStorefront}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-light-surface text-light-on-surface font-semibold text-xs sm:text-sm hover:bg-lime-cta transition-colors whitespace-nowrap cursor-pointer"
+              className="glass-btn glass-btn-light rounded-full inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] font-semibold text-xs sm:text-sm whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               <span>Back to Storefront</span>
@@ -282,91 +439,182 @@ export function AdminPanel({
         {notice && (
           <div
             role="status"
-            className={`rounded-2xl px-4 py-3 text-sm font-semibold border ${
+            className={`glass-surface rounded-2xl px-4 py-3 text-sm font-semibold border ${
               notice.type === 'ok'
-                ? 'bg-emerald-card border-lime-cta/60 text-lime-cta'
-                : 'bg-forest-surface border-orange-accent text-orange-accent'
+                ? 'border-lime-cta/60 text-lime-cta'
+                : 'border-orange-accent text-orange-accent'
             }`}
           >
             {notice.text}
           </div>
         )}
 
-        {/* Auth Gate: Not Signed In or Not Authorized */}
-        {!authReady ? (
-          <section className="max-w-lg w-full mx-auto bg-emerald-card border border-emerald-border rounded-3xl p-8 text-center">
-            <p className="text-sm text-sage-muted">Checking Firebase authentication status…</p>
+        {/* Server Route Guard: Never render admin controls before server session is verified */}
+        {!serverReady ? (
+          <section className="max-w-lg w-full mx-auto glass-surface rounded-3xl p-8 text-center">
+            <p className="text-sm text-sage-muted">Verifying secure admin session…</p>
           </section>
-        ) : !user ? (
-          <section className="max-w-lg w-full mx-auto bg-emerald-card border border-emerald-border rounded-3xl p-6 sm:p-8 flex flex-col gap-5">
-            <div className="flex items-center justify-between gap-2">
+        ) : !serverStatus.authenticated ? (
+          <section
+            data-testid="admin-auth-gate"
+            className="max-w-lg w-full mx-auto glass-surface rounded-3xl p-6 sm:p-8 flex flex-col gap-5"
+          >
+            <div className="flex items-start justify-between gap-3">
               <div>
                 <h1 className="font-headline text-2xl font-bold text-on-emerald-card">
-                  Admin Access
+                  {isSetupMode ? 'First-Time Admin Setup' : 'Admin Sign In'}
                 </h1>
                 <p className="text-sm text-sage-muted mt-1">
-                  Protected by Firebase Authentication &amp; Firestore security rules.
+                  {isSetupMode
+                    ? 'Create your store admin credentials to lock this dashboard.'
+                    : 'Enter your store admin credentials to open the dashboard.'}
                 </p>
               </div>
-              <ShieldCheck className="w-7 h-7 text-lime-cta shrink-0" aria-hidden="true" />
+              <Lock className="w-7 h-7 text-lime-cta shrink-0 mt-0.5" aria-hidden="true" />
             </div>
 
-            <div className="bg-forest-surface border border-emerald-border rounded-2xl p-4 text-xs text-sage-muted leading-relaxed">
-              Sign in with the verified store owner Google account or an authorized admin account to
-              manage products, stock, pricing, and delivery settings.
+            <div className="bg-forest-surface/80 border border-emerald-border rounded-2xl p-4 text-xs text-sage-muted leading-relaxed">
+              {isSetupMode ? (
+                <>
+                  Choose an admin username (4–40 characters, case-insensitive) and a password
+                  (minimum 6 characters, case-sensitive). Credentials are hashed with salted scrypt
+                  on the server and cannot be overwritten after setup. You can also configure{' '}
+                  <span className="font-mono text-on-emerald-card">ADMIN_USERNAME</span> and{' '}
+                  <span className="font-mono text-on-emerald-card">ADMIN_PASSWORD</span> in your
+                  environment secrets.
+                </>
+              ) : (
+                <>
+                  Protected by salted scrypt password verification, HttpOnly session cookies, CSRF
+                  protection, and automatic temporary lockout after 5 failed attempts.
+                </>
+              )}
             </div>
 
-            {authError && (
+            {lockoutSec > 0 && (
               <div
                 role="alert"
-                className="bg-forest-surface border border-orange-accent rounded-2xl px-4 py-3 text-xs text-orange-accent"
+                data-testid="admin-lockout-banner"
+                className="bg-forest-surface border border-orange-accent rounded-2xl px-4 py-3 text-xs text-orange-accent flex items-center gap-2"
               >
-                {authError}
+                <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Too many failed attempts. Sign-in is temporarily locked for{' '}
+                  <strong className="font-mono tabular-nums">{formatLockout(lockoutSec)}</strong>.
+                </span>
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleGoogleSignIn}
-              className="w-full py-3 px-5 rounded-full bg-lime-cta hover:bg-lime-soft text-on-lime-cta font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+            {serverError && lockoutSec === 0 && (
+              <div
+                role="alert"
+                data-testid="admin-auth-error"
+                className="bg-forest-surface border border-orange-accent rounded-2xl px-4 py-3 text-xs text-orange-accent"
+              >
+                {serverError}
+              </div>
+            )}
+
+            <form
+              onSubmit={isSetupMode ? handleServerSetup : handleServerLogin}
+              className="flex flex-col gap-4"
             >
-              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              <span>{busy ? 'Opening Google Sign-In…' : 'Sign in with Google'}</span>
-            </button>
-          </section>
-        ) : !isAdmin ? (
-          <section className="max-w-lg w-full mx-auto bg-emerald-card border border-orange-accent/60 rounded-3xl p-6 sm:p-8 flex flex-col gap-4">
-            <h1 className="font-headline text-2xl font-bold text-orange-accent">
-              Access Restricted
-            </h1>
-            <p className="text-sm text-on-emerald-card leading-relaxed">
-              Signed in as <span className="font-mono text-lime-cta">{user.email}</span>, which is
-              not authorized to manage ZAAFAR MART. Please sign out and switch to an authorized
-              store admin account.
-            </p>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="self-start px-5 py-2.5 rounded-full bg-light-surface text-light-on-surface font-semibold text-sm cursor-pointer"
-            >
-              Sign Out &amp; Switch Account
-            </button>
+              <div>
+                <label
+                  htmlFor="admin-username"
+                  className="block text-xs font-semibold text-sage-muted mb-1.5"
+                >
+                  Admin Username
+                </label>
+                <input
+                  id="admin-username"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  minLength={isSetupMode ? 4 : 1}
+                  maxLength={64}
+                  disabled={serverBusy || lockoutSec > 0}
+                  value={loginUser}
+                  onChange={(e) => setLoginUser(e.target.value)}
+                  placeholder="zaafarthowfi"
+                  className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/60 text-sm px-4 py-3 min-h-[44px] focus:border-lime-cta focus:outline-none disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-password"
+                  className="block text-xs font-semibold text-sage-muted mb-1.5"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="admin-password"
+                    type={showPass ? 'text' : 'password'}
+                    autoComplete={isSetupMode ? 'new-password' : 'current-password'}
+                    required
+                    minLength={isSetupMode ? 6 : 1}
+                    maxLength={128}
+                    disabled={serverBusy || lockoutSec > 0}
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    placeholder={isSetupMode ? 'Minimum 6 characters' : 'Enter password'}
+                    className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/60 text-sm pl-4 pr-12 py-3 min-h-[44px] focus:border-lime-cta focus:outline-none disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    aria-label={showPass ? 'Hide password' : 'Show password'}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg flex items-center justify-center text-sage-muted hover:text-on-forest-bg cursor-pointer"
+                  >
+                    {showPass ? (
+                      <EyeOff className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={serverBusy || lockoutSec > 0}
+                data-testid="admin-submit-btn"
+                className="glass-btn glass-btn-primary rounded-full w-full py-3 px-5 min-h-[48px] font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {serverBusy
+                    ? isSetupMode
+                      ? 'Saving credentials…'
+                      : 'Verifying…'
+                    : isSetupMode
+                      ? 'Create Admin Account & Enter'
+                      : 'Sign In to Admin Panel'}
+                </span>
+              </button>
+            </form>
           </section>
         ) : (
           <>
-            {/* Verified Admin Top Row: Session Card + Add New Product Form */}
+            {/* Verified Admin Top Row: Session + Cloud Sync Card + Add New Product Form */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-              {/* Signed-In Admin Summary + Store Settings */}
               <div className="lg:col-span-4 flex flex-col gap-5">
-                <section className="bg-emerald-card border border-emerald-border rounded-3xl p-5 flex flex-col gap-3">
+                {/* Verified Admin Session + Firestore Cloud Sync */}
+                <section
+                  data-testid="admin-verified-card"
+                  className="glass-surface rounded-3xl p-5 flex flex-col gap-3"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <h1 className="font-headline text-lg font-bold text-on-emerald-card">
                       Admin Verified
                     </h1>
                     <ShieldCheck className="w-5 h-5 text-lime-cta shrink-0" aria-hidden="true" />
                   </div>
-                  <p className="text-xs text-sage-muted break-all font-mono">{user.email}</p>
+                  <p className="text-xs text-sage-muted break-all font-mono">
+                    Session: {serverStatus.username}
+                  </p>
                   <div className="flex items-center gap-2 text-xs text-lime-cta">
                     <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>
@@ -375,12 +623,71 @@ export function AdminPanel({
                         : 'Firestore empty — ready to seed'}
                     </span>
                   </div>
-                  {!isFirestoreBacked && (
+
+                  {/* Firestore Cloud Sync (Google Auth gate preserves Firestore security rules) */}
+                  <div className="mt-1 pt-3 border-t border-emerald-border/70 flex flex-col gap-2.5">
+                    <div className="text-[11px] font-semibold text-sage-muted uppercase tracking-wide">
+                      Firestore Cloud Sync
+                    </div>
+                    {!authReady ? (
+                      <p className="text-xs text-sage-muted">Checking Google auth status…</p>
+                    ) : !user ? (
+                      <>
+                        <p className="text-xs text-sage-muted leading-relaxed">
+                          Connect the authorized Google account to save product and delivery updates
+                          to Firestore.
+                        </p>
+                        {authError && (
+                          <p role="alert" className="text-xs text-orange-accent">
+                            {authError}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={handleGoogleSignIn}
+                          className="glass-btn glass-btn-light rounded-full w-full py-2.5 px-4 min-h-[44px] font-semibold text-xs flex items-center justify-center gap-2 disabled:opacity-60"
+                        >
+                          <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                          <span>{busy ? 'Opening Google Sign-In…' : 'Connect Google Account'}</span>
+                        </button>
+                      </>
+                    ) : !isAdmin ? (
+                      <>
+                        <p className="text-xs text-orange-accent leading-relaxed">
+                          Signed in as <span className="font-mono">{user.email}</span>, which lacks
+                          Firestore write permissions.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleFirebaseSignOut}
+                          className="glass-btn glass-btn-dark rounded-full self-start px-4 py-2 min-h-[44px] font-semibold text-xs"
+                        >
+                          Switch Google Account
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-mono text-on-emerald-card truncate">
+                          {user.email}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleFirebaseSignOut}
+                          className="glass-btn glass-btn-dark rounded-full px-3 py-1.5 text-[11px] font-semibold"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!isFirestoreBacked && canWriteFirestore && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={handleSeedCatalog}
-                      className="w-full mt-1 py-2.5 px-4 rounded-full bg-lime-cta hover:bg-lime-soft text-on-lime-cta font-semibold text-xs transition-colors cursor-pointer disabled:opacity-60"
+                      className="glass-btn glass-btn-primary rounded-full w-full mt-1 py-2.5 px-4 min-h-[44px] font-semibold text-xs disabled:opacity-60"
                     >
                       Seed Starter Catalog (8 items)
                     </button>
@@ -388,7 +695,7 @@ export function AdminPanel({
                 </section>
 
                 {/* Storefront Settings Editor */}
-                <section className="bg-emerald-card border border-emerald-border rounded-3xl p-5 flex flex-col gap-3 flex-1">
+                <section className="glass-surface rounded-3xl p-5 flex flex-col gap-3 flex-1">
                   <div className="flex items-center gap-2">
                     <Settings className="w-4 h-4 text-orange-accent shrink-0" aria-hidden="true" />
                     <h2 className="font-headline text-base font-bold text-on-emerald-card">
@@ -410,9 +717,10 @@ export function AdminPanel({
                           min="0"
                           max="1000"
                           required
+                          disabled={!canWriteFirestore}
                           value={cfgDeliveryFee}
                           onChange={(e) => setCfgDeliveryFee(e.target.value)}
-                          className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3 py-2 tabular-nums focus:border-lime-cta focus:outline-none"
+                          className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3 py-2 tabular-nums focus:border-lime-cta focus:outline-none disabled:opacity-60"
                         />
                       </div>
                       <div>
@@ -428,9 +736,10 @@ export function AdminPanel({
                           min="0"
                           max="50000"
                           required
+                          disabled={!canWriteFirestore}
                           value={cfgThreshold}
                           onChange={(e) => setCfgThreshold(e.target.value)}
-                          className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3 py-2 tabular-nums focus:border-lime-cta focus:outline-none"
+                          className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3 py-2 tabular-nums focus:border-lime-cta focus:outline-none disabled:opacity-60"
                         />
                       </div>
                     </div>
@@ -446,15 +755,16 @@ export function AdminPanel({
                         type="text"
                         required
                         pattern="[0-9]{10,15}"
+                        disabled={!canWriteFirestore}
                         value={cfgWhatsapp}
                         onChange={(e) => setCfgWhatsapp(e.target.value)}
-                        className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3 py-2 tabular-nums focus:border-lime-cta focus:outline-none"
+                        className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3 py-2 tabular-nums focus:border-lime-cta focus:outline-none disabled:opacity-60"
                       />
                     </div>
                     <button
                       type="submit"
-                      disabled={busy}
-                      className="w-full py-2 px-4 rounded-full bg-forest-surface border border-emerald-border hover:border-lime-cta text-lime-cta font-semibold text-xs transition-colors cursor-pointer disabled:opacity-60"
+                      disabled={busy || !canWriteFirestore}
+                      className="glass-btn glass-btn-dark rounded-full w-full py-2.5 px-4 min-h-[44px] font-semibold text-xs text-lime-cta disabled:opacity-60"
                     >
                       Save Settings
                     </button>
@@ -463,7 +773,7 @@ export function AdminPanel({
               </div>
 
               {/* Add New Product Form */}
-              <section className="lg:col-span-8 bg-emerald-card border border-emerald-border rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 h-full">
+              <section className="lg:col-span-8 glass-surface rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 h-full">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-headline text-xl sm:text-2xl font-bold text-on-emerald-card">
                     Add New Product
@@ -489,10 +799,11 @@ export function AdminPanel({
                       type="text"
                       required
                       maxLength={100}
+                      disabled={!canWriteFirestore}
                       value={nameEn}
                       onChange={(e) => setNameEn(e.target.value)}
                       placeholder="e.g., Curry Leaves"
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/70 text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/70 text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     />
                   </div>
 
@@ -508,10 +819,11 @@ export function AdminPanel({
                       type="text"
                       required
                       maxLength={120}
+                      disabled={!canWriteFirestore}
                       value={nameTa}
                       onChange={(e) => setNameTa(e.target.value)}
                       placeholder="e.g., கறிவேப்பிலை"
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/70 text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/70 text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     />
                   </div>
 
@@ -527,10 +839,11 @@ export function AdminPanel({
                       type="text"
                       required
                       maxLength={120}
+                      disabled={!canWriteFirestore}
                       value={nameHi}
                       onChange={(e) => setNameHi(e.target.value)}
                       placeholder="e.g., करी पत्ता"
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/70 text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg placeholder:text-sage-muted/70 text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     />
                   </div>
 
@@ -543,9 +856,10 @@ export function AdminPanel({
                     </label>
                     <select
                       id="new-cat"
+                      disabled={!canWriteFirestore}
                       value={cat}
                       onChange={(e) => setCat(e.target.value as Category)}
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     >
                       <option value="vegetables">Vegetables</option>
                       <option value="fruits">Fruits</option>
@@ -567,10 +881,11 @@ export function AdminPanel({
                       min="1"
                       max="100000"
                       required
+                      disabled={!canWriteFirestore}
                       value={price}
                       onChange={(e) => setPrice(e.target.value)}
                       placeholder="45"
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-sm px-3.5 py-2.5 tabular-nums focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-sm px-3.5 py-2.5 tabular-nums focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     />
                   </div>
 
@@ -583,9 +898,10 @@ export function AdminPanel({
                     </label>
                     <select
                       id="new-unit"
+                      disabled={!canWriteFirestore}
                       value={unit}
                       onChange={(e) => setUnit(e.target.value as Unit)}
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg text-sm px-3.5 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     >
                       <option value="kg">per kg</option>
                       <option value="piece">per piece</option>
@@ -603,9 +919,10 @@ export function AdminPanel({
                       id="new-img"
                       type="text"
                       maxLength={500}
+                      disabled={!canWriteFirestore}
                       value={img}
                       onChange={(e) => setImg(e.target.value)}
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3.5 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-3.5 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     />
                   </div>
 
@@ -618,11 +935,12 @@ export function AdminPanel({
                     </label>
                     <select
                       id="new-preset"
+                      disabled={!canWriteFirestore}
                       value={IMAGE_PRESETS.some((p) => p.path === img) ? img : ''}
                       onChange={(e) => {
                         if (e.target.value) setImg(e.target.value);
                       }}
-                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg text-sm px-3 py-2.5 focus:border-lime-cta focus:outline-none"
+                      className="w-full rounded-xl bg-forest-bg border border-emerald-border text-on-forest-bg text-sm px-3 py-2.5 focus:border-lime-cta focus:outline-none disabled:opacity-60"
                     >
                       <option value="">Custom path…</option>
                       {IMAGE_PRESETS.map((preset) => (
@@ -634,9 +952,10 @@ export function AdminPanel({
                   </div>
 
                   <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <label className="inline-flex items-center gap-2 cursor-pointer min-h-[44px]">
                       <input
                         type="checkbox"
+                        disabled={!canWriteFirestore}
                         checked={stock}
                         onChange={(e) => setStock(e.target.checked)}
                         className="w-4 h-4 rounded accent-lime-cta"
@@ -647,8 +966,8 @@ export function AdminPanel({
                     </label>
                     <button
                       type="submit"
-                      disabled={busy}
-                      className="px-6 py-2.5 rounded-full bg-lime-cta hover:bg-lime-soft text-on-lime-cta font-semibold text-sm whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      disabled={busy || !canWriteFirestore}
+                      className="glass-btn glass-btn-primary rounded-full px-6 py-2.5 min-h-[44px] font-semibold text-sm whitespace-nowrap shrink-0 disabled:opacity-60"
                     >
                       Add Product
                     </button>
@@ -658,14 +977,15 @@ export function AdminPanel({
             </div>
 
             {/* Product Inventory — Table on Desktop (md+), Stacked Cards on Mobile */}
-            <section className="bg-emerald-card border border-emerald-border rounded-3xl p-5 sm:p-6 flex flex-col gap-4">
+            <section className="glass-surface rounded-3xl p-5 sm:p-6 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-headline text-xl sm:text-2xl font-bold text-on-emerald-card">
                     Catalog Inventory
                   </h2>
                   <p className="text-xs sm:text-sm text-sage-muted">
-                    Update prices (click check or blur), toggle stock, hide, or delete items live in Firestore.
+                    Update prices (click check or blur), toggle stock, hide, or delete items live in
+                    Firestore.
                   </p>
                 </div>
                 <span
@@ -679,16 +999,21 @@ export function AdminPanel({
               {!isFirestoreBacked ? (
                 <div className="bg-forest-surface border border-emerald-border rounded-2xl p-6 text-center flex flex-col items-center gap-3">
                   <p className="text-sm text-sage-muted">
-                    Your Firestore catalog is currently empty. Seed the 8 starter items or add a new product above to begin storing data in Firestore.
+                    Your Firestore catalog is currently empty.{' '}
+                    {canWriteFirestore
+                      ? 'Seed the 8 starter items or add a new product above to begin storing data in Firestore.'
+                      : 'Connect your authorized Google account above to seed or manage catalog items in Firestore.'}
                   </p>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleSeedCatalog}
-                    className="px-5 py-2.5 rounded-full bg-lime-cta text-on-lime-cta font-semibold text-sm cursor-pointer disabled:opacity-60"
-                  >
-                    Seed Starter Catalog (8 items)
-                  </button>
+                  {canWriteFirestore && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleSeedCatalog}
+                      className="glass-btn glass-btn-primary rounded-full px-5 py-2.5 min-h-[44px] font-semibold text-sm disabled:opacity-60"
+                    >
+                      Seed Starter Catalog (8 items)
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -741,6 +1066,7 @@ export function AdminPanel({
                                     type="number"
                                     min="1"
                                     max="100000"
+                                    disabled={!canWriteFirestore}
                                     value={draftValue}
                                     onChange={(e) =>
                                       setPriceDrafts((prev) => ({
@@ -756,14 +1082,14 @@ export function AdminPanel({
                                       }
                                     }}
                                     aria-label={`Edit price for ${item.names.en}`}
-                                    className="w-20 rounded-lg bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-2.5 py-1.5 tabular-nums focus:border-lime-cta focus:outline-none"
+                                    className="w-20 rounded-lg bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-2.5 py-1.5 tabular-nums focus:border-lime-cta focus:outline-none disabled:opacity-60"
                                   />
-                                  {isDirty && (
+                                  {isDirty && canWriteFirestore && (
                                     <button
                                       type="button"
                                       onClick={() => handleSavePrice(item)}
                                       aria-label={`Save price for ${item.names.en}`}
-                                      className="p-1.5 rounded-lg bg-lime-cta text-on-lime-cta cursor-pointer"
+                                      className="glass-btn glass-btn-primary p-1.5 rounded-lg"
                                     >
                                       <Check className="w-3.5 h-3.5" />
                                     </button>
@@ -776,11 +1102,10 @@ export function AdminPanel({
                               <td className="py-3 px-4">
                                 <button
                                   type="button"
+                                  disabled={!canWriteFirestore}
                                   onClick={() => handleToggleStock(item)}
-                                  className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                                    item.stock
-                                      ? 'bg-lime-cta text-on-lime-cta hover:bg-lime-soft'
-                                      : 'bg-orange-accent text-on-orange-accent'
+                                  className={`glass-btn rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap disabled:opacity-60 ${
+                                    item.stock ? 'glass-btn-primary' : 'glass-btn-danger'
                                   }`}
                                 >
                                   {item.stock ? 'In Stock' : 'Out of Stock'}
@@ -790,6 +1115,7 @@ export function AdminPanel({
                                 <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
+                                    disabled={!canWriteFirestore}
                                     onClick={() => handleToggleHidden(item)}
                                     title={
                                       item.hidden ? 'Show on storefront' : 'Hide from storefront'
@@ -799,7 +1125,7 @@ export function AdminPanel({
                                         ? `Show ${item.names.en}`
                                         : `Hide ${item.names.en}`
                                     }
-                                    className="p-2 rounded-lg bg-forest-bg border border-emerald-border text-sage-muted hover:text-on-forest-bg cursor-pointer"
+                                    className="glass-btn glass-btn-dark p-2 rounded-lg disabled:opacity-60"
                                   >
                                     {item.hidden ? (
                                       <EyeOff className="w-4 h-4" />
@@ -809,10 +1135,11 @@ export function AdminPanel({
                                   </button>
                                   <button
                                     type="button"
+                                    disabled={!canWriteFirestore}
                                     onClick={() => handleDelete(item)}
                                     title={`Delete ${item.names.en}`}
                                     aria-label={`Delete ${item.names.en}`}
-                                    className="p-2 rounded-lg bg-forest-bg border border-emerald-border text-sage-muted hover:text-orange-accent cursor-pointer"
+                                    className="glass-btn glass-btn-danger p-2 rounded-lg disabled:opacity-60"
                                   >
                                     <Trash2 className="w-4 h-4" />
                                   </button>
@@ -867,6 +1194,7 @@ export function AdminPanel({
                                 type="number"
                                 min="1"
                                 max="100000"
+                                disabled={!canWriteFirestore}
                                 value={draftValue}
                                 onChange={(e) =>
                                   setPriceDrafts((prev) => ({
@@ -876,14 +1204,14 @@ export function AdminPanel({
                                 }
                                 onBlur={() => handleSavePrice(item)}
                                 aria-label={`Edit price for ${item.names.en}`}
-                                className="w-20 rounded-lg bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-2.5 py-2 tabular-nums"
+                                className="w-20 rounded-lg bg-forest-bg border border-emerald-border text-on-forest-bg font-mono text-xs px-2.5 py-2 tabular-nums disabled:opacity-60"
                               />
-                              {isDirty && (
+                              {isDirty && canWriteFirestore && (
                                 <button
                                   type="button"
                                   onClick={() => handleSavePrice(item)}
                                   aria-label={`Save price for ${item.names.en}`}
-                                  className="p-2 rounded-lg bg-lime-cta text-on-lime-cta"
+                                  className="glass-btn glass-btn-primary p-2 rounded-lg min-w-[44px] min-h-[44px] flex items-center justify-center"
                                 >
                                   <Check className="w-3.5 h-3.5" />
                                 </button>
@@ -893,22 +1221,22 @@ export function AdminPanel({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
+                                disabled={!canWriteFirestore}
                                 onClick={() => handleToggleStock(item)}
-                                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${
-                                  item.stock
-                                    ? 'bg-lime-cta text-on-lime-cta'
-                                    : 'bg-orange-accent text-on-orange-accent'
+                                className={`glass-btn rounded-full px-3 py-2 min-h-[44px] text-xs font-semibold whitespace-nowrap disabled:opacity-60 ${
+                                  item.stock ? 'glass-btn-primary' : 'glass-btn-danger'
                                 }`}
                               >
                                 {item.stock ? 'In Stock' : 'Out'}
                               </button>
                               <button
                                 type="button"
+                                disabled={!canWriteFirestore}
                                 onClick={() => handleToggleHidden(item)}
                                 aria-label={
                                   item.hidden ? `Show ${item.names.en}` : `Hide ${item.names.en}`
                                 }
-                                className="p-2 rounded-lg bg-forest-bg border border-emerald-border text-sage-muted"
+                                className="glass-btn glass-btn-dark p-2.5 min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center disabled:opacity-60"
                               >
                                 {item.hidden ? (
                                   <EyeOff className="w-4 h-4" />
@@ -918,9 +1246,10 @@ export function AdminPanel({
                               </button>
                               <button
                                 type="button"
+                                disabled={!canWriteFirestore}
                                 onClick={() => handleDelete(item)}
                                 aria-label={`Delete ${item.names.en}`}
-                                className="p-2 rounded-lg bg-forest-bg border border-emerald-border text-sage-muted"
+                                className="glass-btn glass-btn-danger p-2.5 min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center disabled:opacity-60"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>

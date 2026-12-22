@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   computeMaxWatchdogMs,
-  DEFAULT_LOADING_VIDEO_SRC,
   DEFAULT_MAX_DURATION_MS,
+  DESKTOP_LOADING_VIDEO_SRC,
+  MOBILE_LOADING_VIDEO_SRC,
+  pickLoadingVideoSrc,
   resolveVideoSource,
 } from './loadingScreen';
+
+test('pickLoadingVideoSrc returns desktop vs mobile video source correctly', () => {
+  assert.equal(pickLoadingVideoSrc(true), MOBILE_LOADING_VIDEO_SRC);
+  assert.equal(pickLoadingVideoSrc(false), DESKTOP_LOADING_VIDEO_SRC);
+});
 
 test('computeMaxWatchdogMs uses buffer for normal 3-second intro video', () => {
   assert.equal(computeMaxWatchdogMs(3), 5500);
@@ -24,9 +31,9 @@ test('computeMaxWatchdogMs enforces sane floor and ceiling bounds', () => {
 });
 
 test('resolveVideoSource accepts relative root paths and https URLs, rejects empty/unsafe values', () => {
-  assert.equal(resolveVideoSource(), DEFAULT_LOADING_VIDEO_SRC);
-  assert.equal(resolveVideoSource('   '), DEFAULT_LOADING_VIDEO_SRC);
+  assert.equal(resolveVideoSource(), DESKTOP_LOADING_VIDEO_SRC);
+  assert.equal(resolveVideoSource('   '), DESKTOP_LOADING_VIDEO_SRC);
   assert.equal(resolveVideoSource('/assets/custom.mp4'), '/assets/custom.mp4');
   assert.equal(resolveVideoSource('https://cdn.example.com/intro.mp4'), 'https://cdn.example.com/intro.mp4');
-  assert.equal(resolveVideoSource('javascript:alert(1)'), DEFAULT_LOADING_VIDEO_SRC);
+  assert.equal(resolveVideoSource('javascript:alert(1)'), DESKTOP_LOADING_VIDEO_SRC);
 });

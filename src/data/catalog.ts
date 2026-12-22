@@ -3,11 +3,11 @@ import { CartItem, CategoryMeta, Lang, Product } from '../types/store';
 export const STORE_INFO = {
   brand: 'ZAAFAR MART',
   logo: '/assets/aistudio/logo_0424a25f.jpg',
-  heroImage: '/assets/stitch/images/hero_basket.jpg',
+  heroImage: '/assets/stitch/images/prod_spinach.jpg',
   address: '8/361, Shrinagar, Pitchampalayam Pudur, Tiruppur, Tamil Nadu 641603',
   whatsappDisplay: '+91 6383669659',
   whatsappDigits: '916383669659',
-  defaultGps: 'https://maps.google.com/?q=11.1271,77.3398',
+  defaultGps: '',
   freeDeliveryThreshold: 1000,
   deliveryFee: 40,
 } as const;
@@ -25,10 +25,10 @@ export const IMAGE_PRESETS = [
 ] as const;
 
 export const CATEGORIES: CategoryMeta[] = [
-  { id: 'vegetables', img: '/assets/stitch/images/cat_vegetables.jpg', labelKey: 'catVeg' },
-  { id: 'fruits', img: '/assets/stitch/images/cat_fruits.jpg', labelKey: 'catFruits' },
-  { id: 'staples', img: '/assets/stitch/images/cat_staples.jpg', labelKey: 'catStaples' },
-  { id: 'dairy', img: '/assets/stitch/images/cat_dairy.jpg', labelKey: 'catDairy' },
+  { id: 'vegetables', img: '/assets/stitch/images/prod_carrots.jpg', labelKey: 'catVeg' },
+  { id: 'fruits', img: '/assets/stitch/images/prod_apples.jpg', labelKey: 'catFruits' },
+  { id: 'staples', img: '/assets/stitch/images/prod_toor_dal.jpg', labelKey: 'catStaples' },
+  { id: 'dairy', img: '/assets/stitch/images/prod_milk.jpg', labelKey: 'catDairy' },
 ];
 
 export const INITIAL_PRODUCTS: Product[] = [
@@ -114,13 +114,8 @@ export const INITIAL_PRODUCTS: Product[] = [
   },
 ];
 
-// Pre-populated cart totaling ₹750 so the ₹250 free-delivery hint is live on load
-export const INITIAL_CART: CartItem[] = [
-  { id: 'apple', qty: 3, mode: 'kg' }, // ₹540
-  { id: 'rice', qty: 2, mode: 'kg' }, // ₹120
-  { id: 'carrot', qty: 1, mode: 'kg' }, // ₹70
-  { id: 'tomato', qty: 500, mode: 'g' }, // ₹20
-];
+// First-time visitors always start with an empty cart.
+export const INITIAL_CART: CartItem[] = [];
 
 export interface Dictionary {
   ruleOrder: string;
@@ -201,6 +196,18 @@ export interface Dictionary {
   openWhatsappBtn: string;
   copyMessageBtn: string;
   copiedLabel: string;
+  buyNowBtn: string;
+  buyShort: string;
+  swipeHint: string;
+  addedToast: (name: string, qtyLabel: string) => string;
+  gpsLocating: string;
+  gpsDetected: string;
+  gpsClear: string;
+  gpsRetry: string;
+  gpsUnsupported: string;
+  gpsDenied: string;
+  gpsUnavailable: string;
+  gpsTimeout: string;
 }
 
 export const I18N: Record<Lang, Dictionary> = {
@@ -284,6 +291,18 @@ export const I18N: Record<Lang, Dictionary> = {
     openWhatsappBtn: 'Open in WhatsApp',
     copyMessageBtn: 'Copy Order',
     copiedLabel: 'Copied!',
+    buyNowBtn: 'Buy Now',
+    buyShort: 'Buy',
+    swipeHint: 'Swipe for more',
+    addedToast: (name, qty) => `Added ${name} (${qty}) to cart`,
+    gpsLocating: 'Locating…',
+    gpsDetected: 'Location captured',
+    gpsClear: 'Clear',
+    gpsRetry: 'Retry GPS',
+    gpsUnsupported: 'Geolocation is not supported in this browser. Paste a map link manually.',
+    gpsDenied: 'Location permission denied. Allow location access in browser settings or paste a map link.',
+    gpsUnavailable: 'Unable to determine your location right now. Try moving outdoors or paste a link.',
+    gpsTimeout: 'Location request timed out. Please retry or enter your address manually.',
   },
   ta: {
     ruleOrder: '24/7 ஆர்டர் செய்யலாம்',
@@ -364,6 +383,18 @@ export const I18N: Record<Lang, Dictionary> = {
     openWhatsappBtn: 'வாட்ஸ்அப்பில் திற',
     copyMessageBtn: 'நகலெடு',
     copiedLabel: 'நகலெடுக்கப்பட்டது!',
+    buyNowBtn: 'இப்போது வாங்கு',
+    buyShort: 'வாங்கு',
+    swipeHint: 'மேலும் காண தள்ளவும்',
+    addedToast: (name, qty) => `${name} (${qty}) கூடையில் சேர்க்கப்பட்டது`,
+    gpsLocating: 'தேடுகிறது…',
+    gpsDetected: 'இடம் பெறப்பட்டது',
+    gpsClear: 'நீக்கு',
+    gpsRetry: 'மீண்டும் முயற்சி',
+    gpsUnsupported: 'இந்த உலாவியில் GPS ஆதரவு இல்லை. மேப் இணைப்பை ஒட்டவும்.',
+    gpsDenied: 'இருப்பிட அனுமதி மறுக்கப்பட்டது. அமைப்புகளில் அனுமதிக்கவும் அல்லது இணைப்பை ஒட்டவும்.',
+    gpsUnavailable: 'உங்கள் இருப்பிடத்தைக் கண்டறிய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
+    gpsTimeout: 'இருப்பிடக் கோரிக்கை நேரம் முடிந்தது. மீண்டும் முயற்சிக்கவும்.',
   },
   hi: {
     ruleOrder: '24/7 ऑर्डर उपलब्ध',
@@ -444,5 +475,17 @@ export const I18N: Record<Lang, Dictionary> = {
     openWhatsappBtn: 'व्हाट्सएप में खोलें',
     copyMessageBtn: 'ऑर्डर कॉपी करें',
     copiedLabel: 'कॉपी हो गया!',
+    buyNowBtn: 'अभी खरीदें',
+    buyShort: 'खरीदें',
+    swipeHint: 'और देखने के लिए स्वाइप करें',
+    addedToast: (name, qty) => `${name} (${qty}) कार्ट में जोड़ा गया`,
+    gpsLocating: 'खोज रहा है…',
+    gpsDetected: 'लोकेशन मिल गई',
+    gpsClear: 'हटाएँ',
+    gpsRetry: 'फिर से कोशिश करें',
+    gpsUnsupported: 'इस ब्राउज़र में GPS उपलब्ध नहीं है। मैप लिंक पेस्ट करें।',
+    gpsDenied: 'लोकेशन अनुमति अस्वीकार की गई। अनुमति दें या लिंक पेस्ट करें।',
+    gpsUnavailable: 'आपकी लोकेशन अभी नहीं मिल पाई। कृपया फिर से कोशिश करें।',
+    gpsTimeout: 'लोकेशन अनुरोध का समय समाप्त हो गया। कृपया फिर प्रयास करें।',
   },
 };
